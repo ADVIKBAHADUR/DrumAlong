@@ -1,4 +1,21 @@
-# DrumAlong for Android
+# DrumAlong
+
+The web app (`docs/`, for iPhone and any browser) and the Android app (`app/` + `core/`,
+prebuilt as `DrumAlong.apk`).
+
+## Web app (iPhone, Android, laptop)
+
+Served by GitHub Pages from `docs/`. Open it in Safari or Chrome, allow the microphone, and use
+Share > Add to Home Screen to get an app icon. It is the same engine ported to JavaScript
+(`docs/engine.js`); the model runs with ONNX Runtime Web in a worker. Mic and drums share the audio
+context's clock, and drums are scheduled sample-accurately ahead of time. The latency test stores
+one value per output (phone speaker, Bluetooth speaker, ...).
+
+Tests: `node web-test/sim.mjs` (needs onnxruntime-node via NODE_PATH) compares the JS engine with
+the torchaudio reference and replays the synthetic guitar tracks; `web-test/e2e.cjs` drives the real
+page in headless Chromium with a fake microphone.
+
+## Android app
 
 A drummer that listens to your guitar through the phone mic and plays along. It's a phone version of the
 laptop DrumAlong prototype (live.py + beat_this), rebuilt from the session transcript.

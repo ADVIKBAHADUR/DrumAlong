@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>DrumAlong</title>
+<meta name="description" content="A drummer that listens to your guitar through the microphone and plays along.">
+<meta name="theme-color" content="#141012">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="DrumAlong">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+  --bg:light-dark(#f6f3ef,#141012);--ink:light-dark(#1d1416,#f3ebe4);--dim:light-dark(#6d6064,#a99da1);
+  --card:light-dark(#ffffff,#211a1d);--line:light-dark(#e4dcd6,#33292d);
+  --shell:#8c1d24;--shell2:#5e1218;--brass:#e8b53c;--brassInk:#2a1a05}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif;overflow-x:clip}
+button,select,input{font:inherit}
+header{background:linear-gradient(160deg,var(--shell),var(--shell2));color:#fbeee6;
+  padding:calc(env(safe-area-inset-top) + 18px) 18px 22px}
+.wrap{max-width:640px;margin:0 auto}
+h1{margin:0;font-size:34px;line-height:1.05;font-weight:800;letter-spacing:-.01em}
+.sub{margin:2px 0 0;color:#f0cfc4;font-size:14px}
+#status{margin:18px 0 2px;font-size:22px;font-weight:800;line-height:1.2}
+#info{color:#f0cfc4;font-size:14px;min-height:21px}
+#lights{display:flex;gap:12px;justify-content:center;margin:20px 0 14px;height:64px;align-items:center}
+.light{width:52px;height:52px;border-radius:50%;background:#fbeee6;opacity:.14;transition:opacity .06s,transform .06s}
+.light.one{background:var(--brass)}
+.light.on{opacity:1;transform:scale(1.08)}
+#meter{height:8px;border-radius:4px;background:rgba(255,255,255,.15);overflow:hidden}
+#meter i{display:block;height:100%;width:0;background:var(--brass);transition:width .05s}
+main{padding:6px 18px calc(env(safe-area-inset-bottom) + 30px)}
+section{margin-top:22px}
+h2{font-size:14px;font-weight:600;color:var(--dim);margin:0 0 8px}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+.row>*{flex:1 1 0}
+button{min-height:46px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);
+  padding:10px 12px;cursor:pointer}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--brass);outline-offset:2px}
+button:disabled{opacity:.45;cursor:default}
+button.big{background:var(--brass);color:var(--brassInk);border:0;font-size:19px;font-weight:800;min-height:58px;width:100%}
+button.big.stop{background:var(--shell);color:#fbeee6}
+select{min-height:46px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:0 10px;width:100%;font-size:16px}
+label.check{display:flex;gap:10px;align-items:center;min-height:44px}
+label.check input{width:22px;height:22px;accent-color:var(--shell)}
+.mid{display:flex;align-items:center;justify-content:center;font-weight:600}
+.note{font-size:13px;color:var(--dim);margin:6px 0 0}
+.out{font-size:14px;margin-top:8px;white-space:pre-line}
+.warn{color:light-dark(#a3261f,#ff9b8a)}
+input[type=range]{width:100%;accent-color:var(--shell);height:44px}
+#loading{margin-top:14px}
+#loading .bar{height:6px;background:rgba(255,255,255,.15);border-radius:3px;overflow:hidden}
+#loading .bar i{display:block;height:100%;width:0;background:#fbeee6}
+#recs a{display:inline-block;margin:4px 10px 4px 0;color:inherit}
+#recs div{padding:8px 0;border-top:1px solid var(--line);font-size:14px}
+#log{font-size:13px;color:var(--dim);white-space:pre-line}
+@media(prefers-reduced-motion:reduce){.light,#meter i{transition:none}}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <h1>DrumAlong</h1>
+    <p class="sub">A drummer that listens to your guitar</p>
+    <div id="status">Loading…</div>
+    <div id="info"></div>
+    <div id="lights"></div>
+    <div id="meter"><i></i></div>
+    <div id="loading"><div class="note" id="loadText" style="color:#f0cfc4">Downloading the beat tracker…</div><div class="bar"><i id="loadBar"></i></div></div>
+  </div>
+</header>
+<main class="wrap">
+  <section>
+    <button class="big" id="play" disabled>Play along</button>
+    <div class="row" style="margin-top:8px">
+      <button id="startNow" disabled>Start drums now</button>
+      <button id="reset" disabled>Reset</button>
+    </div>
+    <label class="check"><input type="checkbox" id="save"> Keep a recording of each session</label>
+  </section>
+
+  <section>
+    <h2>Timing</h2>
+    <div class="row"><button id="minus">−10 ms</button><div class="mid" id="offset">0 ms</div><button id="plus">+10 ms</button></div>
+    <p class="note">+ moves the drums later, − earlier.</p>
+  </section>
+
+  <section>
+    <h2>Groove</h2>
+    <div class="row"><button id="meterBtn">Meter</button><button id="feelBtn">Feel</button></div>
+    <div class="row" style="margin-top:8px"><button id="shiftBtn">Shift</button><button id="listenBtn">Listen</button></div>
+    <p class="note" style="margin-top:12px">Drum volume</p>
+    <input type="range" id="volume" min="0" max="100" aria-label="Drum volume">
+  </section>
+
+  <section>
+    <h2>Output and latency</h2>
+    <select id="profile" aria-label="Where the drums play">
+      <option>Phone speaker</option>
+      <option>Bluetooth speaker</option>
+      <option>Bluetooth headphones</option>
+      <option>Wired headphones</option>
+    </select>
+    <div class="out" id="latInfo"></div>
+    <button id="cal" style="width:100%;margin-top:8px" disabled>Measure latency (12 clicks)</button>
+    <p class="note">Put the phone and speaker where they'll be when you play, keep the room quiet, volume up.
+      With headphones, hold an earbud against the phone's microphone. Each output keeps its own value.</p>
+    <div class="out" id="calOut"></div>
+  </section>
+
+  <section>
+    <h2>Microphone</h2>
+    <select id="mic" aria-label="Microphone"><option value="">Default microphone</option></select>
+    <label class="check"><input type="checkbox" id="aec"> Echo cancel (experimental): remove the drums the mic hears from a speaker</label>
+    <p class="note">If your Bluetooth speaker has its own mic, pick the phone's microphone here so the speaker stays in high-quality mode.</p>
+    <button id="recOnly" style="width:100%;margin-top:8px" disabled>Record only (no drums)</button>
+  </section>
+
+  <section>
+    <h2>Recordings</h2>
+    <div id="recs"><p class="note">Session recordings appear here (this visit only). Download or share them.</p></div>
+  </section>
+
+  <section>
+    <h2>Log</h2>
+    <div id="log"></div>
+    <p class="note">With a speaker the mic also hears the drums: keep them quieter than your guitar and the speaker a few
+      metres away. The drums may not stop by themselves when you stop; tap Stop or Reset.</p>
+  </section>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>
