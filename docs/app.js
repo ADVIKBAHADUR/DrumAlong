@@ -459,6 +459,7 @@ function bind() {
 if (!window.isSecureContext || !navigator.mediaDevices) {
   $('status').textContent = 'Open this page over https to use the microphone.';
 }
+if (/Android/i.test(navigator.userAgent)) $('androidNote').hidden = false;
 bind();
 applySettings();
 refresh();

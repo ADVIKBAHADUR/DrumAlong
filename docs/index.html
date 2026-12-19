@@ -77,6 +77,15 @@ input[type=range]{width:100%;accent-color:var(--shell);height:44px}
   </div>
 </header>
 <main class="wrap">
+  <section id="androidNote" hidden>
+    <div class="out" style="background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-top:0">
+      <b>On Android, use the app for Bluetooth speakers.</b> While a web page uses the microphone, Chrome puts the phone
+      in call mode and plays sound through the phone, not your speaker. The Android app records from the phone mic and plays
+      through Bluetooth normally.
+      <a href="DrumAlong.apk" download style="display:block;margin-top:10px;font-weight:600;color:inherit">Download DrumAlong for Android (43 MB)</a>
+      <span class="note" style="display:block">Open the file, allow installing from this source, then open DrumAlong.</span>
+    </div>
+  </section>
   <section>
     <button class="big" id="play" disabled>Play along</button>
     <div class="row" style="margin-top:8px">
@@ -135,6 +144,6 @@ input[type=range]{width:100%;accent-color:var(--shell);height:44px}
       metres away. The drums may not stop by themselves when you stop; tap Stop or Reset.</p>
   </section>
 </main>
-<script type="module" src="app.js?v=2"></script>
+<script type="module" src="app.js?v=3"></script>
 </body>
 </html>
