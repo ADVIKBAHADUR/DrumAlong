@@ -1,6 +1,6 @@
 // End-to-end: serve docs/, open in headless Chromium with a fake mic playing a guitar WAV,
 // press Play along, and watch the app listen, lock and join in.
-// usage: node web-test/e2e.cjs <guitar.wav> <port>
+// usage: node web-test/e2e.cjs <guitar.wav> <port or full URL>
 const { chromium } = require('playwright');
 (async () => {
   const [wavPath, port] = process.argv.slice(2);
@@ -14,7 +14,7 @@ const { chromium } = require('playwright');
   const errors = [];
   page.on('pageerror', e => errors.push('pageerror: ' + e.message));
   page.on('console', m => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
-  await page.goto(`http://localhost:${port}/`);
+  await page.goto(/^https?:/.test(port) ? port : `http://localhost:${port}/`);
   await page.waitForFunction(() => !document.getElementById('play').disabled, null, { timeout: 120000 });
   console.log('log:', (await page.textContent('#log')).trim().split('\n')[0]);
   await page.screenshot({ path: process.env.SHOT_DIR + '/ready.png' });
