@@ -21,18 +21,24 @@ let latency = 0.05;
 
 // ---------------- model loading ----------------
 
-async function fetchWithProgress(url, onProgress) {
+async function fetchWithProgress(url, onProgress, expected = 0) {
   const res = await fetch(url);
   if (!res.ok) throw new Error(url + ': ' + res.status);
-  const total = +res.headers.get('content-length') || 0;
-  if (!res.body || !total) return new Uint8Array(await res.arrayBuffer());
-  const reader = res.body.getReader(), out = new Uint8Array(total);
+  // Content-Length is the compressed size when the server gzips (GitHub Pages does), so it is only
+  // a hint: collect chunks of whatever size arrives.
+  const total = expected || +res.headers.get('content-length') || 0;
+  if (!res.body) return new Uint8Array(await res.arrayBuffer());
+  const reader = res.body.getReader(), chunks = [];
   let got = 0;
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
-    out.set(value, got); got += value.length; onProgress(got, total);
+    chunks.push(value); got += value.length;
+    if (total) onProgress(Math.min(got, total), total);
   }
+  const out = new Uint8Array(got);
+  let o = 0;
+  for (const c of chunks) { out.set(c, o); o += c.length; }
   return out;
 }
 
@@ -43,7 +49,7 @@ async function loadModel() {
     modelBuf = await fetchWithProgress('beat_this_small.onnx', (g, t) => {
       $('loadBar').style.width = (100 * g / t).toFixed(0) + '%';
       $('loadText').textContent = `Downloading the beat tracker… ${(g / 1e6).toFixed(1)} / ${(t / 1e6).toFixed(1)} MB`;
-    });
+    }, 10498987);
     $('loadText').textContent = 'Starting the beat tracker…';
     worker = new Worker('nn-worker.js');
     worker.onmessage = onWorker;
@@ -51,6 +57,7 @@ async function loadModel() {
     worker.postMessage({ type: 'load', model: modelBuf.buffer }, [modelBuf.buffer]);
   } catch (e) {
     $('status').textContent = 'Could not load the beat tracker';
+    $('loadText').textContent = String(e && e.message || e);
     log(String(e));
   }
 }
