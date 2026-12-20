@@ -26,7 +26,10 @@ import android.widget.SeekBar
 import android.widget.TextView
 import drumalong.core.DrumAlongEngine
 import drumalong.core.DrumKit
+import drumalong.core.Complexity
 import drumalong.core.Feel
+import drumalong.core.KeyDetector
+import drumalong.core.Style
 import drumalong.core.OnnxBeatModel
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -61,6 +64,11 @@ class MainActivity : Activity() {
     private lateinit var feelBtn: Button
     private lateinit var shiftBtn: Button
     private lateinit var listenBtn: Button
+    private lateinit var styleBtn: Button
+    private lateinit var complexBtn: Button
+    private lateinit var keyBtn: Button
+    private var tunedTonic = -1
+    private var retuning = false
     private lateinit var micBtn: Button
     private lateinit var saveBox: CheckBox
     private lateinit var latencyLabel: TextView
@@ -154,7 +162,7 @@ class MainActivity : Activity() {
         if (r != null) {
             val desc = "mode=$wasMode route=${routeKey(a)} latency=${(a.latency * 1000).roundToInt()}ms offset=${(a.userOffset * 1000).roundToInt()}ms mic=${a.micSource}"
             thread(name = "save") {
-                val files = try { r.save(this, desc) } catch (t: Throwable) { listOf("save failed: ${t.message}") }
+                val files = try { r.save(this, desc, a.kit.saHz) } catch (t: Throwable) { listOf("save failed: ${t.message}") }
                 ui.post { addLog(if (files.isEmpty()) "Recording too short, nothing saved." else "Saved:\n  " + files.joinToString("\n  ")) }
             }
         }
@@ -248,7 +256,43 @@ class MainActivity : Activity() {
         feelBtn.text = "Feel: " + e.feel.label
         shiftBtn.text = "Shift ½ beat: " + if (e.halfBeatShift) "on" else "off"
         listenBtn.text = "Listen first: ${e.listenSeconds.toInt()} s"
+        e.style = Style.valueOf(prefs.getString("style", Style.KIT.name)!!)
+        e.complexity = Complexity.valueOf(prefs.getString("complexity", Complexity.SIMPLE.name)!!)
+        a.reverbMix = if (e.style == Style.TABLA) 0.22f else 0.08f
+        styleBtn.text = "Instrument: " + if (e.style == Style.TABLA) "tabla" else "drums"
+        complexBtn.text = "Complexity: " + e.complexity.label
+        keyBtn.visibility = if (e.style == Style.TABLA) View.VISIBLE else View.GONE
+        updateKeyButton()
+        retuneTabla()
         updateLatencyLabel()
+    }
+
+    /** The tabla's key: a fixed note, or the key heard in the guitar (fixed once the tabla joins in). */
+    private fun wantedTonic(): Int? {
+        val manual = prefs.getInt("tablaKey", -1)
+        if (manual >= 0) return manual
+        return engine?.keyDetector?.key?.tonic
+    }
+
+    private fun updateKeyButton() {
+        val manual = prefs.getInt("tablaKey", -1)
+        val heard = engine?.keyDetector?.key
+        keyBtn.text = if (manual >= 0) "Tabla key: ${KeyDetector.NAMES[manual]}"
+        else "Tabla key: auto" + (heard?.let { " (${it.name})" } ?: if (tunedTonic >= 0) " (${KeyDetector.NAMES[tunedTonic]})" else "")
+    }
+
+    private fun retuneTabla() {
+        val a = audio ?: return
+        val e = engine ?: return
+        if (e.style != Style.TABLA || retuning) return
+        val t = wantedTonic() ?: return
+        // in auto mode keep the tuning steady once the tabla is playing
+        if (t == tunedTonic || (prefs.getInt("tablaKey", -1) < 0 && e.status().playing && tunedTonic >= 0)) return
+        retuning = true
+        thread(name = "retune") {
+            a.kit.retune(KeyDetector.saHz(t))
+            ui.post { tunedTonic = t; retuning = false; updateKeyButton() }
+        }
     }
 
     private fun refreshButtons() {
@@ -271,7 +315,7 @@ class MainActivity : Activity() {
                 val s = e.status()
                 status.text = when {
                     mode == Mode.RECORD -> "RECORDING (no drums)"
-                    s.playing -> "PLAYING · ${s.stage?.label ?: "joining"} · bar ${s.bar + 1}"
+                    s.playing -> "PLAYING · ${s.stage?.let { if (e.style == Style.TABLA) it.tablaLabel else it.label } ?: "joining"} · bar ${s.bar + 1}"
                     else -> "LISTENING %.1f / %.0f s".format(s.listened, s.required)
                 }
                 info.text = buildString {
@@ -280,7 +324,9 @@ class MainActivity : Activity() {
                     append(if (s.swing) " · swing" else " · straight")
                     append(" · lock ${s.confidence}")
                     append(" · NN ${s.inferenceMs.roundToInt()} ms")
+                    e.keyDetector.key?.let { append(" · key ${it.name}") }
                 }
+                if (e.style == Style.TABLA) { retuneTabla(); updateKeyButton() }
                 val db = 20 * log10(s.level.coerceAtLeast(1e-5))
                 level.progress = ((db + 60) / 60 * 100).roundToInt().coerceIn(0, 100)
                 val phase = e.beatPhase(e.now())
@@ -382,6 +428,27 @@ class MainActivity : Activity() {
             prefs.edit().putInt("listen", next).apply(); applySettings()
         }
         add(row(shiftBtn, listenBtn))
+        styleBtn = button("Instrument") {
+            val next = if (prefs.getString("style", Style.KIT.name) == Style.TABLA.name) Style.KIT else Style.TABLA
+            prefs.edit().putString("style", next.name).apply(); applySettings()
+        }
+        complexBtn = button("Complexity") {
+            val next = when (Complexity.valueOf(prefs.getString("complexity", Complexity.SIMPLE.name)!!)) {
+                Complexity.SIMPLE -> Complexity.FILLS; Complexity.FILLS -> Complexity.BUSY; Complexity.BUSY -> Complexity.SIMPLE
+            }
+            prefs.edit().putString("complexity", next.name).apply(); applySettings()
+        }
+        add(row(styleBtn, complexBtn))
+        keyBtn = button("Tabla key") {
+            // auto, C, C#, ... B, auto
+            val next = prefs.getInt("tablaKey", -1) + 1
+            prefs.edit().putInt("tablaKey", if (next > 11) -1 else next).apply(); applySettings()
+        }
+        add(keyBtn)
+        add(text(12f, dim).apply {
+            text = "Complexity: simple keeps the plain beat; with fills adds a crash (tabla: sam) and a fill (tabla: tihai) " +
+                "every 8 bars; busy adds 16ths, ghost notes and extra kicks. Tabla key auto-tunes to the key it hears."
+        }, 4)
         add(text(13f, dim).apply { text = "Drum volume" }, 12)
         add(SeekBar(this).apply {
             max = 100; progress = (prefs.getFloat("volume", 0.8f) * 100).roundToInt()

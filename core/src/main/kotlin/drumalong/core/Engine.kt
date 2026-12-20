@@ -50,8 +50,13 @@ class DrumAlongEngine(private val model: BeatModel, filterbank: FloatArray) {
     @Volatile var feel = Feel.NORMAL
     @Volatile var halfBeatShift = false
     @Volatile var forceStart = false
+    @Volatile var style = Style.KIT
+    @Volatile var complexity = Complexity.SIMPLE
 
     val tracker = Tracker()
+    val keyDetector = KeyDetector()
+    private val keyBuf = FloatArray(KeyDetector.N)
+    private var nextKeyAt = KeyDetector.N.toLong()
     private val arranger = Arranger()
     private val lock = Any()
 
@@ -112,6 +117,15 @@ class DrumAlongEngine(private val model: BeatModel, filterbank: FloatArray) {
             while (melCount * LogMel.HOP + LogMel.NFFT / 2 <= audioCount) {
                 computeFrame(melCount)
                 melCount++
+            }
+            // key detection: every 0.5 s of audio while the guitar is sounding
+            if (audioCount >= nextKeyAt) {
+                nextKeyAt = audioCount + LogMel.SR / 2
+                if (nowMic - lastActive < 0.3) {
+                    val start = audioCount - KeyDetector.N
+                    for (k in 0 until KeyDetector.N) keyBuf[k] = audio[((start + k) and (RING - 1).toLong()).toInt()]
+                    keyDetector.add(keyBuf)
+                }
             }
         }
     }
@@ -189,6 +203,7 @@ class DrumAlongEngine(private val model: BeatModel, filterbank: FloatArray) {
             tracker.reset()
             if (audio) {
                 dec = Decimator(); audioCount = 0; melCount = 2; inputSamples = 0
+                keyDetector.reset(); nextKeyAt = KeyDetector.N.toLong()
                 this.audio.fill(0f); mel.fill(0f); onset.fill(0f)
                 noiseFloor = 0.003; energy = 0.0; peakEnergy = 1e-4; lastActive = -1e9; level = 0.0
             }
@@ -246,7 +261,7 @@ class DrumAlongEngine(private val model: BeatModel, filterbank: FloatArray) {
                     val key = m * 12 + slot
                     if (!played.add(key)) continue
                     hitBuf.clear()
-                    arranger.hits(bar, pos, g.meter, slot, swing, accent16, hitBuf)
+                    arranger.hits(style, complexity, bar, pos, g.meter, slot, swing, accent16, hitBuf)
                     for (h in hitBuf) out += Event(t, h.inst, h.vel * dyn)
                 }
             }
@@ -360,7 +375,7 @@ class DrumAlongEngine(private val model: BeatModel, filterbank: FloatArray) {
             bpm = if (c != null) 60.0 / (c.period * feel.pulsesPerBeat) else 0.0,
             meter = meter,
             meterIsAuto = meterOverride == 0,
-            stage = if (playing && bar >= 0) arranger.stage(bar) else null,
+            stage = if (playing && bar >= 0) arranger.stage(bar, complexity) else null,
             bar = bar,
             swing = swing,
             confidence = tracker.confidence,

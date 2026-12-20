@@ -90,18 +90,18 @@ class SessionRecorder(private val micIndexAt: (Double) -> Double) {
     fun onMic(x: FloatArray, n: Int) = mic.add(x, n)
     @Synchronized fun onHit(e: Event) { hits += e }
 
-    fun save(ctx: Context, info: String): List<String> {
+    fun save(ctx: Context, info: String, saHz: Double): List<String> {
         val stamp = "session_" + Storage.stamp()
         val m = mic.toArray()
         if (m.size < 22050) return emptyList()
-        val kit = DrumKit(22050)
+        val kit = DrumKit(22050).also { it.retune(saHz) }
         val drums = FloatArray(m.size)
         val csv = StringBuilder("# $info\nsample_22k,inst,velocity\n")
         val hs = synchronized(this) { hits.toList() }
         for (h in hs) {
             val o = micIndexAt(h.time).toInt()
             csv.append("$o,${h.inst},${"%.2f".format(Locale.US, h.vel)}\n")
-            val s = kit[h.inst]
+            val s = kit.pick(h.inst)
             for (k in s.indices) if (o + k in drums.indices) drums[o + k] += s[k] * h.vel * 0.6f
         }
         return listOf(

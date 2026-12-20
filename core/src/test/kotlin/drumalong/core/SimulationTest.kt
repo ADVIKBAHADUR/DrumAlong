@@ -81,8 +81,11 @@ class SimulationTest {
     data class Report(val name: String, val within60: Double, val mean: Double, val std: Double, val onTwoFour: Double,
                       val bpmEnd: Double, val joinedAt: Double, val stoppedInGap: Boolean, val rejoinedAt: Double)
 
-    private fun run(name: String, g: Guitar, gap: ClosedFloatingPointRange<Double>? = null, bpmTrue: Double): Report {
+    private fun run(name: String, g: Guitar, gap: ClosedFloatingPointRange<Double>? = null, bpmTrue: Double,
+                    style: Style = Style.KIT, complexity: Complexity = Complexity.SIMPLE): Report {
         val engine = DrumAlongEngine(TestUtil.model, TestUtil.filterbank())
+        engine.style = style
+        engine.complexity = complexity
         val chunk = 441
         val buf = FloatArray(chunk)
         var nextInfer = 0.5
@@ -129,9 +132,10 @@ class SimulationTest {
         val std = sqrt(errs.sumOf { (it - mean) * (it - mean) } / errs.size.coerceAtLeast(1))
         // render for listening
         val kit = DrumKit(sr)
+        engine.keyDetector.key?.let { kit.retune(KeyDetector.saHz(it.tonic)); println("$name: key ${it.name}") }
         val drums = FloatArray(g.audio.size)
         for (e in events) {
-            val s = kit[e.inst]; val o = (e.time * sr).toInt()
+            val s = kit.pick(e.inst); val o = (e.time * sr).toInt()
             for (k in s.indices) { if (o + k in drums.indices) drums[o + k] += s[k] * e.vel * 0.5f }
         }
         TestUtil.writeWav(File(System.getProperty("simOut"), "$name.wav"), sr, listOf(g.audio, drums))
@@ -150,6 +154,16 @@ class SimulationTest {
         val r = run("strum16_84bpm", g, bpmTrue = 85.0)
         assertTrue(r.joinedAt in 14.0..25.0, "should join after the 15 s listen")
         assertTrue(r.within60 > 0.8, "timing")
+    }
+
+    @Test
+    fun demos() {
+        val p16 = doubleArrayOf(1.0, 0.35, 0.6, 0.4)
+        val g = guitar(75.0, 84.0, 85.0, p16, swing = false, jitter = 0.008, seed = 5)
+        run("demo_tabla_fills", g, bpmTrue = 84.5, style = Style.TABLA, complexity = Complexity.FILLS)
+        run("demo_tabla_busy", g, bpmTrue = 84.5, style = Style.TABLA, complexity = Complexity.BUSY)
+        run("demo_drums_simple", g, bpmTrue = 84.5, style = Style.KIT, complexity = Complexity.SIMPLE)
+        run("demo_drums_fills", g, bpmTrue = 84.5, style = Style.KIT, complexity = Complexity.FILLS)
     }
 
     @Test

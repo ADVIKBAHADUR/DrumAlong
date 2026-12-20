@@ -26,7 +26,7 @@ import kotlin.math.tanh
  * are asked for by the time they will be heard: presentation time + [latency] (the round trip the
  * calibration measured on top of what the timestamps already account for) and the user offset.
  */
-class LiveAudio(context: Context, private val engine: DrumAlongEngine, private val kit: DrumKit) {
+class LiveAudio(context: Context, private val engine: DrumAlongEngine, val kit: DrumKit) {
     companion object {
         const val SR = 44100
         private const val BLOCK = 192
@@ -42,6 +42,8 @@ class LiveAudio(context: Context, private val engine: DrumAlongEngine, private v
     @Volatile var inferenceEnabled = true
     /** Experimental: voice-communication mic with Android's echo canceller, to remove drums heard from a speaker. */
     @Volatile var echoCancel = false
+    /** Room reverb on the drums/tabla (0 = dry). */
+    @Volatile var reverbMix = 0.08f
     private var aec: android.media.audiofx.AcousticEchoCanceler? = null
 
     /** Raw 44.1 kHz mic audio with the capture time of its first sample (used by calibration). */
@@ -193,6 +195,8 @@ class LiveAudio(context: Context, private val engine: DrumAlongEngine, private v
             .build()
     }
 
+    private val reverb = Reverb(SR)
+
     private class Voice(val data: FloatArray, val inst: Inst, val gain: Float, var pos: Int, var delay: Int, var fade: Float = 1f)
 
     private fun outputLoop(trk: AudioTrack) {
@@ -219,7 +223,11 @@ class LiveAudio(context: Context, private val engine: DrumAlongEngine, private v
                 for (e in engine.eventsBetween(p0 + shift, p1 + shift)) {
                     val at = ((e.time - shift - p0) * SR).roundToInt().coerceIn(0, BLOCK - 1)
                     if (e.inst == Inst.HAT) voices.forEach { if (it.inst == Inst.OPEN_HAT) it.fade = 0.999f }
-                    voices += Voice(kit[e.inst], e.inst, e.vel, 0, at)
+                    // a damped tabla stroke (Te, Re, a bayan stroke) stops that drum's ringing
+                    if (e.inst.damps) voices.forEach {
+                        if ((e.inst.isDayan && it.inst.isDayan) || (e.inst.isBayan && it.inst.isBayan)) it.fade = 0.999f
+                    }
+                    voices += Voice(kit.pick(e.inst), e.inst, e.vel, 0, at)
                     hitLog?.invoke(Event(e.time + userOffset, e.inst, e.vel))
                 }
             }
@@ -243,9 +251,44 @@ class LiveAudio(context: Context, private val engine: DrumAlongEngine, private v
                 v.delay = 0
                 if (v.pos >= v.data.size || v.fade < 0.001f) it.remove()
             }
+            reverb.process(out, BLOCK, reverbMix)
             for (i in 0 until BLOCK) out[i] = tanh(out[i])
             val w = trk.write(out, 0, BLOCK, AudioTrack.WRITE_BLOCKING)
             if (w > 0) written += w
+        }
+    }
+}
+
+/** Small Schroeder room reverb: four damped comb filters into two all-passes. */
+class Reverb(sr: Int) {
+    private val combs = intArrayOf(1116, 1188, 1277, 1356).map { FloatArray(it * sr / 44100) }
+    private val combPos = IntArray(4)
+    private val combLp = FloatArray(4)
+    private val aps = intArrayOf(556, 441).map { FloatArray(it * sr / 44100) }
+    private val apPos = IntArray(2)
+
+    fun process(x: FloatArray, n: Int, mix: Float) {
+        if (mix <= 0f) return
+        for (i in 0 until n) {
+            val input = x[i] * 0.25f
+            var acc = 0f
+            for (c in 0 until 4) {
+                val b = combs[c]; val p = combPos[c]
+                val y = b[p]
+                combLp[c] = y * 0.7f + combLp[c] * 0.3f
+                b[p] = input + combLp[c] * 0.8f
+                combPos[c] = if (p + 1 == b.size) 0 else p + 1
+                acc += y
+            }
+            for (a in 0 until 2) {
+                val b = aps[a]; val p = apPos[a]
+                val bv = b[p]
+                val y = -acc + bv
+                b[p] = acc + bv * 0.5f
+                apPos[a] = if (p + 1 == b.size) 0 else p + 1
+                acc = y
+            }
+            x[i] += acc * mix
         }
     }
 }
