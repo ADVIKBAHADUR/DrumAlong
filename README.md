@@ -61,3 +61,9 @@ ANDROID_HOME=/path/to/sdk gradle :core:test :app:assembleDebug
   - A synthetic shuffle is unreliable: the model flips between tempo readings.
 
 Recordings are saved to `Music/DrumAlong`.
+
+## Credits
+
+The tabla strokes are recordings from [Naad](https://github.com/oormicreations/naad) by Oormi Creations,
+used under the MIT License (`third_party/naad-LICENSE.txt`). `tools/prep_tabla.py` trims them and records
+each take's tuning; the app pitch-shifts the nearest takes to the key of the song.

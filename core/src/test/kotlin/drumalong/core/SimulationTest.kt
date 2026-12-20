@@ -131,7 +131,7 @@ class SimulationTest {
         val mean = errs.average()
         val std = sqrt(errs.sumOf { (it - mean) * (it - mean) } / errs.size.coerceAtLeast(1))
         // render for listening
-        val kit = DrumKit(sr)
+        val kit = DrumKit(sr, TestUtil.tablaBank)
         engine.keyDetector.key?.let { kit.retune(KeyDetector.saHz(it.tonic)); println("$name: key ${it.name}") }
         val drums = FloatArray(g.audio.size)
         for (e in events) {

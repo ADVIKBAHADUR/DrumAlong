@@ -26,6 +26,7 @@ import android.widget.SeekBar
 import android.widget.TextView
 import drumalong.core.DrumAlongEngine
 import drumalong.core.DrumKit
+import drumalong.core.TablaBank
 import drumalong.core.Complexity
 import drumalong.core.Feel
 import drumalong.core.KeyDetector
@@ -68,6 +69,7 @@ class MainActivity : Activity() {
     private lateinit var complexBtn: Button
     private lateinit var keyBtn: Button
     private var tunedTonic = -1
+    private var tablaBank: TablaBank? = null
     private var retuning = false
     private lateinit var micBtn: Button
     private lateinit var saveBox: CheckBox
@@ -97,7 +99,9 @@ class MainActivity : Activity() {
                 val t = System.nanoTime()
                 model.predict(FloatArray(500 * 128), 500)
                 val warm = (System.nanoTime() - t) / 1e6
-                val a = LiveAudio(this, e, DrumKit(LiveAudio.SR))
+                val bank = try { TablaBank.load { assets.open("tabla/$it") } } catch (t: Throwable) { null }
+                tablaBank = bank
+                val a = LiveAudio(this, e, DrumKit(LiveAudio.SR, bank))
                 ui.post {
                     engine = e; audio = a
                     applySettings()
@@ -162,7 +166,7 @@ class MainActivity : Activity() {
         if (r != null) {
             val desc = "mode=$wasMode route=${routeKey(a)} latency=${(a.latency * 1000).roundToInt()}ms offset=${(a.userOffset * 1000).roundToInt()}ms mic=${a.micSource}"
             thread(name = "save") {
-                val files = try { r.save(this, desc, a.kit.saHz) } catch (t: Throwable) { listOf("save failed: ${t.message}") }
+                val files = try { r.save(this, desc, a.kit.saHz, tablaBank) } catch (t: Throwable) { listOf("save failed: ${t.message}") }
                 ui.post { addLog(if (files.isEmpty()) "Recording too short, nothing saved." else "Saved:\n  " + files.joinToString("\n  ")) }
             }
         }
@@ -258,7 +262,7 @@ class MainActivity : Activity() {
         listenBtn.text = "Listen first: ${e.listenSeconds.toInt()} s"
         e.style = Style.valueOf(prefs.getString("style", Style.KIT.name)!!)
         e.complexity = Complexity.valueOf(prefs.getString("complexity", Complexity.SIMPLE.name)!!)
-        a.reverbMix = if (e.style == Style.TABLA) 0.22f else 0.08f
+        a.reverbMix = if (e.style == Style.TABLA) 0.10f else 0.08f
         styleBtn.text = "Instrument: " + if (e.style == Style.TABLA) "tabla" else "drums"
         complexBtn.text = "Complexity: " + e.complexity.label
         keyBtn.visibility = if (e.style == Style.TABLA) View.VISIBLE else View.GONE

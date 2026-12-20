@@ -132,9 +132,9 @@ object Tabla {
 
     /** The strokes of one bol, with relative loudness. */
     fun bol(name: String): List<Hit> = when (name) {
-        "Dha" -> listOf(Hit(Inst.NA, 1f), Hit(Inst.GE, 0.85f))
-        "Sam" -> listOf(Hit(Inst.NA, 1f), Hit(Inst.GE_BEND, 1f))
-        "Dhi", "Dhin" -> listOf(Hit(Inst.TIN, 0.95f), Hit(Inst.GE, 0.8f))
+        "Dha" -> listOf(Hit(Inst.DHA, 0.9f))
+        "Sam" -> listOf(Hit(Inst.DHA, 1f), Hit(Inst.GE_BEND, 0.6f))
+        "Dhi", "Dhin" -> listOf(Hit(Inst.DHIN, 0.9f))
         "Ge" -> listOf(Hit(Inst.GE, 0.85f))
         "Ghe" -> listOf(Hit(Inst.GE_BEND, 0.9f))
         "Na", "Ta" -> listOf(Hit(Inst.NA, 0.85f))

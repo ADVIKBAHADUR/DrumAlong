@@ -6,6 +6,7 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import drumalong.core.DrumKit
+import drumalong.core.TablaBank
 import drumalong.core.Event
 import java.io.File
 import java.nio.ByteBuffer
@@ -90,11 +91,11 @@ class SessionRecorder(private val micIndexAt: (Double) -> Double) {
     fun onMic(x: FloatArray, n: Int) = mic.add(x, n)
     @Synchronized fun onHit(e: Event) { hits += e }
 
-    fun save(ctx: Context, info: String, saHz: Double): List<String> {
+    fun save(ctx: Context, info: String, saHz: Double, bank: TablaBank?): List<String> {
         val stamp = "session_" + Storage.stamp()
         val m = mic.toArray()
         if (m.size < 22050) return emptyList()
-        val kit = DrumKit(22050).also { it.retune(saHz) }
+        val kit = DrumKit(22050, bank).also { it.retune(saHz) }
         val drums = FloatArray(m.size)
         val csv = StringBuilder("# $info\nsample_22k,inst,velocity\n")
         val hs = synchronized(this) { hits.toList() }

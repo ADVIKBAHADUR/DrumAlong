@@ -1,6 +1,7 @@
 package drumalong.core
 
 import kotlin.math.PI
+import kotlin.math.ln
 import kotlin.math.sin
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -28,10 +29,13 @@ class TablaTest {
     @Test
     fun tablaIsTuned() {
         val sr = 44100
-        val kit = DrumKit(sr)
+        val bank = TestUtil.tablaBank
+        val kit = DrumKit(sr, bank)
         kit.retune(KeyDetector.saHz(2)) // D
+        val sa = bank.renderedSa
+        assertEquals(0.0, (ln(sa / KeyDetector.saHz(2)) / ln(2.0)).let { it - Math.round(it) }, 1e-9) // an octave of D
         val x = kit[Inst.TUN]
-        // strongest bin of a 1 s FFT should be the dayan's Sa (~293.7 Hz)
+        // strongest bin of a 1 s FFT should be the dayan's Sa
         val n = 32768
         val fft = FFT(n)
         val re = DoubleArray(n) { if (it < x.size) x[it].toDouble() else 0.0 }
@@ -39,8 +43,8 @@ class TablaTest {
         fft.transform(re, im)
         val k = (1 until n / 2).maxByOrNull { re[it] * re[it] + im[it] * im[it] }!!
         val f = k.toDouble() * sr / n
-        println("Tun peak %.1f Hz (Sa of D = %.1f Hz)".format(f, KeyDetector.saHz(2)))
-        assertTrue(kotlin.math.abs(f - KeyDetector.saHz(2)) < 3)
+        println("Tun peak %.1f Hz (Sa used = %.1f Hz)".format(f, sa))
+        assertTrue(kotlin.math.abs(ln(f / sa)) < 0.03) // within half a semitone
     }
 
     @Test

@@ -8,17 +8,19 @@ import kotlin.random.Random
 enum class Inst {
     KICK, SNARE, GHOST, HAT, OPEN_HAT, CRASH, TOM_HI, TOM_MID, TOM_LO, STICK, CLICK,
     // tabla: dayan (right, tuned) strokes, then bayan (left, bass) strokes
-    NA, TIN, TUN, TE, RE, GE, GE_BEND, KE;
+    NA, TIN, TUN, TE, RE, GE, GE_BEND, KE,
+    // both drums at once (recorded together)
+    DHA, DHIN;
 
     val isTabla get() = ordinal >= NA.ordinal
-    val isDayan get() = this == NA || this == TIN || this == TUN || this == TE || this == RE
-    val isBayan get() = this == GE || this == GE_BEND || this == KE
+    val isDayan get() = this == NA || this == TIN || this == TUN || this == TE || this == RE || this == DHA || this == DHIN
+    val isBayan get() = this == GE || this == GE_BEND || this == KE || this == DHA || this == DHIN
     /** Strokes that stop the ringing of the same drum, as a hand pressing on the skin does. */
-    val damps get() = this == TE || this == RE || isBayan
+    val damps get() = this == TE || this == RE || this == KE || this == GE || this == GE_BEND
 }
 
 /** Synthesised drum kit (drum-machine style), rendered once at the given sample rate. */
-class DrumKit(val sr: Int) {
+class DrumKit(val sr: Int, private val bank: TablaBank? = null) {
     private val rnd = Random(7)
     private fun buf(sec: Double) = FloatArray((sec * sr).toInt())
 
@@ -106,15 +108,18 @@ class DrumKit(val sr: Int) {
         put(Inst.CLICK, normalize(c, 0.9f))
     }
 
-    @Volatile private var tabla: Map<Inst, List<FloatArray>> = TablaSynth(sr).render(277.18)
+    @Volatile private var tabla: Map<Inst, List<FloatArray>> = renderTabla(277.18)
     @Volatile var saHz = 277.18
         private set
+
+    /** Recorded strokes when a bank is given, otherwise the synthesised fallback. */
+    private fun renderTabla(hz: Double) = bank?.render(hz, sr) ?: TablaSynth(sr).render(hz)
     private var round = 0
 
     /** Re-tunes the tabla so the dayan rings at [hz] (its "Sa"). Takes a few ms; safe while playing. */
     fun retune(hz: Double) {
         if (kotlin.math.abs(hz - saHz) < 0.01) return
-        tabla = TablaSynth(sr).render(hz)
+        tabla = renderTabla(hz)
         saHz = hz
     }
 
@@ -244,6 +249,12 @@ class TablaSynth(private val sr: Int, private val variants: Int = 3) {
                 (slap[i] * exp(-t / 0.018) + 0.5 * sin(2 * PI * fb * 1.6 * t) * exp(-t / 0.02)).toFloat()
             }
         }
+        fun mix(a: Inst, b: Inst, gb: Float) = out[a]!!.indices.map { v ->
+            val x = out[a]!![v]; val y = out[b]!![v]
+            FloatArray(maxOf(x.size, y.size)) { (if (it < x.size) x[it] else 0f) + gb * (if (it < y.size) y[it] else 0f) }
+        }
+        out[Inst.DHA] = mix(Inst.NA, Inst.GE, 0.85f)
+        out[Inst.DHIN] = mix(Inst.TIN, Inst.GE, 0.8f)
         return out
     }
 }

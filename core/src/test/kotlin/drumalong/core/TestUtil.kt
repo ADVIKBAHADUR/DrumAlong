@@ -12,6 +12,7 @@ object TestUtil {
     }
     fun resource(name: String) = floats(TestUtil::class.java.getResourceAsStream("/$name")!!.readBytes())
     fun filterbank() = floats(File(assets, "mel_filterbank.bin").readBytes())
+    val tablaBank by lazy { TablaBank.load { File(File(assets, "tabla"), it).inputStream() } }
     val model by lazy { OnnxBeatModel(File(assets, "beat_this_small.onnx").readBytes()) }
 
     fun writeWav(f: File, sr: Int, channels: List<FloatArray>) {
