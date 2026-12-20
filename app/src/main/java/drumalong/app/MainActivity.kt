@@ -3,6 +3,9 @@ package drumalong.app
 import android.Manifest
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.os.SystemClock
 import android.content.pm.PackageManager
 import android.graphics.Canvas
 import android.graphics.Color
@@ -49,6 +52,9 @@ class MainActivity : Activity() {
     private var recorder: SessionRecorder? = null
     private var mode = Mode.IDLE
     private var pendingAction: (() -> Unit)? = null
+    private var pendingStart: Runnable? = null
+    private var startAtMs = 0L
+    private lateinit var delayBtn: Button
 
     // views
     private lateinit var status: TextView
@@ -115,27 +121,64 @@ class MainActivity : Activity() {
         ui.post(tick)
     }
 
-    override fun onStop() {
-        super.onStop()
+    // Leaving the app (for chords or lyrics) keeps playing: AudioService holds the mic in the background.
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.action == AudioService.ACTION_STOP && (mode == Mode.PLAY || mode == Mode.RECORD)) stopRun()
+    }
+
+    override fun onDestroy() {
         if (mode == Mode.PLAY || mode == Mode.RECORD) stopRun()
+        super.onDestroy()
     }
 
     // ---------------- actions ----------------
 
     private fun withMic(action: () -> Unit) {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) action()
-        else { pendingAction = action; requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1) }
+        else {
+            pendingAction = action
+            val perms = if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS)
+            else arrayOf(Manifest.permission.RECORD_AUDIO)
+            requestPermissions(perms, 1)
+        }
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        if (requestCode != 1) return
         if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) pendingAction?.invoke()
         else status.text = "DrumAlong needs the microphone to hear your guitar."
         pendingAction = null
     }
 
     private fun startRun(m: Mode) = withMic {
-        val e = engine ?: return@withMic
-        val a = audio ?: return@withMic
+        if (engine == null || audio == null) return@withMic
+        mode = m
+        if (Build.VERSION.SDK_INT >= 33 && !prefs.getBoolean("askedNotif", false) &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            prefs.edit().putBoolean("askedNotif", true).apply()
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 2) // for the Stop button in the notification
+        }
+        try {
+            AudioService.start(this, if (m == Mode.PLAY) "Playing along" else "Recording")
+        } catch (t: Throwable) {
+            addLog("Could not keep running in the background: ${t.message}")
+        }
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        val delay = prefs.getInt("startDelay", 2)
+        if (delay > 0) {
+            // time to put the phone down and pick up the guitar
+            startAtMs = SystemClock.uptimeMillis() + delay * 1000L
+            val r = Runnable { pendingStart = null; beginRun(m) }
+            pendingStart = r
+            ui.postDelayed(r, delay * 1000L)
+            refreshButtons()
+        } else beginRun(m)
+    }
+
+    private fun beginRun(m: Mode) {
+        val e = engine ?: return
+        val a = audio ?: return
         e.reset(audio = true)
         applySettings()
         a.drumsEnabled = m == Mode.PLAY
@@ -146,13 +189,13 @@ class MainActivity : Activity() {
             a.hitLog = r::onHit
         } else null
         a.start()
-        mode = m
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         ui.postDelayed({ applyRouteLatency(announce = true) }, 400)
         refreshButtons()
     }
 
     private fun stopRun() {
+        AudioService.stop(this)
+        pendingStart?.let { ui.removeCallbacks(it); pendingStart = null }
         val a = audio ?: return
         a.stop()
         engine?.micListener = null
@@ -260,6 +303,7 @@ class MainActivity : Activity() {
         feelBtn.text = "Feel: " + e.feel.label
         shiftBtn.text = "Shift ½ beat: " + if (e.halfBeatShift) "on" else "off"
         listenBtn.text = "Listen first: ${e.listenSeconds.toInt()} s"
+        delayBtn.text = "Start delay: ${prefs.getInt("startDelay", 2)} s"
         e.style = Style.valueOf(prefs.getString("style", Style.KIT.name)!!)
         e.complexity = Complexity.valueOf(prefs.getString("complexity", Complexity.SIMPLE.name)!!)
         a.reverbMix = if (e.style == Style.TABLA) 0.10f else 0.08f
@@ -315,7 +359,10 @@ class MainActivity : Activity() {
     private val tick = object : Runnable {
         override fun run() {
             val e = engine; val a = audio
-            if (e != null && a != null && a.running && mode != Mode.CALIBRATE) {
+            if (pendingStart != null) {
+                val left = ((startAtMs - SystemClock.uptimeMillis() + 999) / 1000).coerceAtLeast(1)
+                status.text = "Get ready… starting in $left"
+            } else if (e != null && a != null && a.running && mode != Mode.CALIBRATE) {
                 val s = e.status()
                 status.text = when {
                     mode == Mode.RECORD -> "RECORDING (no drums)"
@@ -448,7 +495,11 @@ class MainActivity : Activity() {
             val next = prefs.getInt("tablaKey", -1) + 1
             prefs.edit().putInt("tablaKey", if (next > 11) -1 else next).apply(); applySettings()
         }
-        add(keyBtn)
+        delayBtn = button("Start delay") {
+            val next = when (prefs.getInt("startDelay", 2)) { 0 -> 2; 2 -> 5; 5 -> 10; else -> 0 }
+            prefs.edit().putInt("startDelay", next).apply(); applySettings()
+        }
+        add(row(delayBtn, keyBtn))
         add(text(12f, dim).apply {
             text = "Complexity: simple keeps the plain beat; with fills adds a crash (tabla: sam) and a fill (tabla: tihai) " +
                 "every 8 bars; busy adds 16ths, ghost notes and extra kicks. Tabla key auto-tunes to the key it hears."
